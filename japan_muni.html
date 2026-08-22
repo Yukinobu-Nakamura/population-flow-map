@@ -157,7 +157,7 @@
   const muniLayer=zoomRoot.append("g"), popLayer=zoomRoot.append("g");
 
   // ピンチ（2本指）・ホイールで拡大縮小、ドラッグで移動
-  const zoom=d3.zoom().scaleExtent([1,12]).translateExtent([[0,0],[W,H]])
+  const zoom=d3.zoom().scaleExtent([1,12]).translateExtent([[-W,-H],[W*2,H*2]])
     .on("zoom", e=> zoomRoot.attr("transform", e.transform));
   svg.call(zoom);
   document.getElementById("zoom-in").onclick   = ()=> svg.transition().duration(200).call(zoom.scaleBy, 1.6);
