@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>千葉県 市区町村 人口ビュー</title>
+<style>
+  :root{ --in:#2a7fff; --out:#ff5a5a; --all:#f59e0b; --up:#39d98a; --down:#ff6b6b;
+         --bg:#0d1b2a; --panel:rgba(255,255,255,.94); }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; background:var(--bg); color:#e6eef7;
+    font-family:"Segoe UI","Hiragino Kaku Gothic ProN","Meiryo",system-ui,sans-serif; }
+  #wrap{ position:relative; width:100%; height:100%; overflow:hidden; }
+  svg{ width:100%; height:100%; display:block; }
+  #map{ touch-action:none; }
+  #zoomctl{ position:absolute; left:18px; bottom:64px; display:flex; gap:6px; z-index:60; }
+  #zoomctl button{ width:38px; height:38px; border:1px solid rgba(255,255,255,.25); border-radius:9px;
+    background:rgba(13,27,42,.82); color:#cfe3ff; font-size:17px; font-weight:700; cursor:pointer; line-height:1; }
+  #zoomctl button:hover{ background:rgba(255,255,255,.14); }
+  #zoomctl #zoom-reset{ width:auto; padding:0 11px; font-size:12px; }
+  .muni{ fill:#22344a; stroke:#0d1b2a; stroke-width:.5; cursor:pointer; transition:fill .15s; }
+  .muni:hover{ fill:#33506e; }
+  .muni.sel{ fill:#4a6fa5; stroke:#cfe3ff; stroke-width:1.2; }
+  .muni.dim{ fill:#1a2738; }
+  .flow{ fill:none; stroke-linecap:round; }
+  .popc{ stroke:#0d1b2a; stroke-width:.7; pointer-events:none; }
+
+  #title{ position:absolute; top:14px; left:18px; max-width:42%; pointer-events:none; }
+  #title h1{ margin:0; font-size:18px; font-weight:700; }
+  #title p{ margin:4px 0 0; font-size:11.5px; color:#9fb3c8; }
+  #back{ font-size:11px; color:#7fb0ff; pointer-events:auto; text-decoration:none; }
+
+  #ctrl{ position:absolute; top:104px; left:18px; background:var(--panel); color:#1a2738;
+    border-radius:12px; padding:12px 14px; width:270px; box-shadow:0 6px 22px rgba(0,0,0,.35); }
+  #ctrl .row{ margin-bottom:11px; } #ctrl .row:last-child{ margin-bottom:0; }
+  #ctrl label{ display:block; font-size:12px; font-weight:700; margin-bottom:5px; color:#33506e; }
+  #ctrl select{ width:100%; padding:6px; border-radius:8px; border:1px solid #c3d2e2; font-size:14px; }
+  #viewtoggle{ display:flex; gap:5px; margin-bottom:12px; }
+  #viewtoggle button{ flex:1; padding:8px 0; border:1px solid #c3d2e2; background:#eef3f8; border-radius:9px;
+    cursor:pointer; font-size:12px; font-weight:700; color:#33506e; }
+  #viewtoggle button.on{ background:#1f7a4d; color:#fff; border-color:#1f7a4d; }
+  .natbtns{ display:flex; gap:6px; }
+  .natbtns button{ flex:1; padding:6px 0; border:1px solid #c3d2e2; background:#fff; border-radius:8px; cursor:pointer; font-size:12px; }
+  .natbtns button.on{ background:#7a3fa0; color:#fff; border-color:#7a3fa0; }
+  .dual{ position:relative; height:22px; }
+  .dual input[type=range]{ position:absolute; left:0; top:4px; width:100%; margin:0; -webkit-appearance:none; appearance:none; background:none; pointer-events:none; }
+  .dual input[type=range]::-webkit-slider-runnable-track{ height:5px; border-radius:3px; background:#c3d2e2; }
+  .dual input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; appearance:none; pointer-events:auto; width:17px; height:17px; margin-top:-6px; border-radius:50%; background:#2456a6; border:2px solid #fff; box-shadow:0 1px 3px rgba(0,0,0,.4); cursor:pointer; }
+  .dualticks{ display:flex; justify-content:space-between; font-size:10px; color:#8aa0b6; margin-top:2px; }
+  #reset{ width:100%; padding:7px; border:none; border-radius:8px; background:#33506e; color:#fff; cursor:pointer; font-size:13px; }
+  #legend{ margin-top:11px; font-size:11px; color:#33506e; line-height:1.7; }
+  #legend .dot{ display:inline-block; width:11px; height:11px; border-radius:50%; vertical-align:middle; margin-right:6px; }
+  #legend .sw{ display:inline-block; width:20px; height:0; border-top:3px dashed; vertical-align:middle; margin-right:6px; }
+
+  #readout{ position:absolute; right:18px; top:60px; bottom:14px; text-align:right; background:rgba(13,27,42,.80);
+    padding:12px 16px; border-radius:12px; width:312px; overflow-y:auto; }
+  #readout .cap{ font-size:12px; color:#9fb3c8; }
+  #readout .big{ font-size:32px; font-weight:800; line-height:1.05; margin:2px 0; }
+  #readout .sub{ font-size:12px; color:#cfe0f0; }
+  #readout .up{ color:var(--up); } #readout .down{ color:var(--down); }
+  #ro-rank{ text-align:left; margin-top:8px; }
+  .rk-head{ font-size:11.5px; font-weight:700; margin:10px 0 4px; padding-top:7px; border-top:1px solid rgba(255,255,255,.16); }
+  .rk-row{ display:flex; align-items:center; gap:7px; font-size:11px; padding:1.5px 0; color:#dfeaf5; cursor:pointer; }
+  .rk-row:hover{ background:rgba(255,255,255,.08); }
+  .rk-row .rk-no{ width:16px; text-align:right; color:#8aa0b6; }
+  .rk-row .nm{ width:84px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rk-row .bar{ height:7px; border-radius:3px; flex:0 0 auto; }
+  .rk-up .bar{ background:var(--up);} .rk-down .bar{ background:var(--down);} .rk-flow .bar{ background:var(--all);}
+  .rk-in .bar{ background:var(--in);} .rk-out .bar{ background:var(--out);}
+  .rk-row .vl{ margin-left:auto; font-variant-numeric:tabular-nums; color:#fff; }
+  #readout::-webkit-scrollbar{ width:8px;} #readout::-webkit-scrollbar-thumb{ background:#33506e; border-radius:4px;}
+  #note{ position:absolute; left:18px; bottom:22px; font-size:11px; color:#f1c27a; max-width:56%; }
+  #credit{ position:absolute; left:0; right:0; bottom:4px; text-align:center; font-size:9.5px; color:#5f7186; padding:0 10px; }
+</style>
+</head>
+<body>
+<style>#xnav{position:fixed;top:12px;right:14px;z-index:99999;display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:min(94vw,760px);background:rgba(13,27,42,.85);backdrop-filter:blur(4px);border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:6px 8px;font-family:"Hiragino Kaku Gothic ProN","Meiryo",system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.4)}#xnav a{text-decoration:none;color:#cfe3ff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:7px;border:1px solid rgba(255,255,255,.18);white-space:nowrap}#xnav a:hover{background:rgba(255,255,255,.12)}#xnav a.on{background:#2a7fff;color:#fff;border-color:#2a7fff}</style>
+<nav id="xnav"><a href="tokyo_muni.html">🏙 人口:東京</a><a href="hyogo_muni.html">🏙 人口:兵庫</a><a class="on" href="chiba_muni.html">🏙 人口:千葉</a><a href="index.html">🗾 人口:都道府県</a><a href="japan_muni.html">🇯🇵 人口:全国</a></nav>
+
+<div id="wrap">
+  <div id="title">
+    <h1 id="ttl">千葉県 市区町村 人口ビュー</h1>
+    <p id="ttl-sub"></p>
+    <a id="back" href="index.html">← 全国（都道府県）ビューへ戻る</a>
+  </div>
+
+  <svg id="map" preserveAspectRatio="xMidYMid meet"></svg>
+  <div id="zoomctl"><button id="zoom-in" title="拡大">＋</button><button id="zoom-out" title="縮小">−</button><button id="zoom-reset" title="全体表示">全体</button></div>
+
+  <div id="ctrl">
+    <div id="viewtoggle">
+      <button data-view="pop" class="on">人口増減</button>
+      <button data-view="mig">転入転出</button>
+      <button data-view="flow">移動フロー</button>
+    </div>
+    <div class="row" id="nat-row">
+      <label>国籍区分</label>
+      <div class="natbtns">
+        <button data-nat="total" class="on">総計</button>
+      </div>
+    </div>
+    <div class="row" id="period-row">
+      <label>対象期間（左＝過去 ／ 右＝将来）　<span id="prange" style="font-weight:400;color:#2456a6"></span></label>
+      <div class="dual"><input type="range" id="ystart" step="1"><input type="range" id="yend" step="1"></div>
+      <div class="dualticks"><span id="tick-min"></span><span id="tick-max"></span></div>
+    </div>
+    <div class="row" id="census-row" style="display:none">
+      <label>国勢調査 年</label>
+      <div class="natbtns" id="censusbtns"></div>
+    </div>
+    <div class="row" id="flowmode-row" style="display:none">
+      <label>表示：グロス／ネット</label>
+      <div class="natbtns" id="flowmodebtns">
+        <button data-fm="gross" class="on">グロス（実数）</button>
+        <button data-fm="net">ネット（純移動）</button>
+      </div>
+    </div>
+    <div class="row" id="age-row" style="display:none">
+      <label>年代（移動した人の年齢）</label>
+      <div class="natbtns" id="agebtns"></div>
+    </div>
+    <div class="row"><label>市区町村</label><select id="muni"></select></div>
+    <div class="row"><button id="reset">すべて表示にリセット</button></div>
+    <div id="legend"></div>
+  </div>
+
+  <div id="readout">
+    <div class="cap" id="ro-cap">—</div>
+    <div class="big" id="ro-big">—</div>
+    <div class="sub" id="ro-sub"></div>
+    <div id="ro-rank"></div>
+  </div>
+
+  <div id="note"></div>
+  <div id="credit">出典：総務省統計局「住民基本台帳に基づく人口」「住民基本台帳人口移動報告」／国勢調査（e-Stat、政府標準利用規約 第2.0版）を加工　／　地図：国土交通省「国土数値情報 行政区域データ」(N03) を加工　／　D3.js・topojson-client（ISC, © Mike Bostock）／　作成日: 2026-08-13　最終更新日: 2026-08-13　機密ラベル: _C1</div>
+</div>
+
+<script src="lib/d3.min.js"></script>
+<script src="lib/topojson-client.min.js"></script>
+<script src="chiba_muni_geo.js"></script>
+<script src="chiba_muni_data.js"></script>
+<script>
+(function(){
+  const H = window.HMUNI, topo = window.HMUNI_GEO;
+  const objk = Object.keys(topo.objects)[0];
+  const geoAll = topojson.feature(topo, topo.objects[objk]).features.filter(f=>f.properties.N03_007);
+  const CODE=f=>f.properties.N03_007, NAME=f=>f.properties.N03_004;
+  // 千葉県は全59市区町村を描画対象（千葉市6区＋53市町村、島嶼フィルタなし）
+  const feats = geoAll;
+  const NAMES = {}; geoAll.forEach(f=> NAMES[CODE(f)]= (H.munis&&H.munis[CODE(f)]) || NAME(f));
+
+  const W=960,H_=820;
+  const svg=d3.select("#map").attr("viewBox",`0 0 ${W} ${H_}`);
+  const proj=d3.geoMercator().fitExtent([[30,30],[W-330,H_-30]], {type:"FeatureCollection",features:feats});
+  const path=d3.geoPath(proj);
+  const cen={}; feats.forEach(f=> cen[CODE(f)]=path.centroid(f));
+
+  const zoomRoot=svg.append("g");
+  const muniLayer=zoomRoot.append("g"), flowLayer=zoomRoot.append("g"), popLayer=zoomRoot.append("g");
+
+  // ピンチ（2本指）・ホイールで拡大縮小、ドラッグで移動
+  const zoom=d3.zoom().scaleExtent([1,12]).translateExtent([[0,0],[W,H_]])
+    .on("zoom", e=> zoomRoot.attr("transform", e.transform));
+  svg.call(zoom);
+  document.getElementById("zoom-in").onclick   = ()=> svg.transition().duration(200).call(zoom.scaleBy, 1.6);
+  document.getElementById("zoom-out").onclick  = ()=> svg.transition().duration(200).call(zoom.scaleBy, 1/1.6);
+  document.getElementById("zoom-reset").onclick= ()=> svg.transition().duration(250).call(zoom.transform, d3.zoomIdentity);
+  muniLayer.selectAll("path").data(feats).join("path")
+    .attr("class","muni").attr("d",path)
+    .on("click",(e,f)=> setSel(CODE(f)))
+    .append("title").text(f=>NAMES[CODE(f)]);
+
+  let view="pop", nat="total", startY=2013, endY=2025, sel="all", flowMode="gross";
+  const NATLABEL={total:"総計"};
+
+  // --- controls ---
+  const mSel=document.getElementById("muni");
+  let opts='<option value="all">すべて（千葉県）</option>';
+  feats.map(CODE).sort().forEach(c=> opts+=`<option value="${c}">${c} ${NAMES[c]}</option>`);
+  mSel.innerHTML=opts;
+  mSel.addEventListener("change", ()=> setSel(mSel.value==="all"?"all":mSel.value));
+  document.getElementById("reset").addEventListener("click", ()=> setSel("all"));
+  g("ro-rank").addEventListener("click",(e)=>{ const el=e.target.closest(".rk-row"); if(el&&el.dataset.code) setSel(el.dataset.code); });
+
+  const ystart=g("ystart"), yend=g("yend");
+  function viewRange(){ return view==="pop"?[+H.popYears[0],+H.popYears.at(-1)]:[+H.migYears[0],+H.migYears.at(-1)]; }
+  function applyBounds(){
+    const [mn,mx]=viewRange();
+    ystart.min=yend.min=mn; ystart.max=yend.max=mx;
+    g("tick-min").textContent=mn; g("tick-max").textContent=mx;
+    if(startY<mn)startY=mn; if(startY>mx)startY=mx; if(endY<mn)endY=mn; if(endY>mx)endY=mx;
+    if(startY>endY)startY=endY;
+    ystart.value=startY; yend.value=endY;
+  }
+  function syncRange(which){ let a=+ystart.value,b=+yend.value;
+    if(a>b){ if(which==="start"){ystart.value=b;a=b;}else{yend.value=a;b=a;} }
+    startY=a; endY=b; render(); }
+  ystart.addEventListener("input",()=>syncRange("start"));
+  yend.addEventListener("input",()=>syncRange("end"));
+  [ystart,yend].forEach(i=> i.addEventListener("pointerdown",()=>{ ystart.style.zIndex="2";yend.style.zIndex="2";i.style.zIndex="4";}));
+
+  document.querySelectorAll("#viewtoggle button").forEach(b=> b.addEventListener("click",()=>{
+    document.querySelectorAll("#viewtoggle button").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on"); view=b.dataset.view;
+    if(view==="pop"){startY=2013;endY=2025;} else if(view==="mig"){startY=2020;endY=2025;}
+    applyChrome(); render(); }));
+  document.querySelectorAll("#nat-row .natbtns button").forEach(b=> b.addEventListener("click",()=>{
+    document.querySelectorAll("#nat-row .natbtns button").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on"); nat=b.dataset.nat; render(); }));
+
+  // --- 国勢調査 年 切替（flowビュー専用）---
+  let censusY = (H.censusYears && H.censusYears.at(-1)) || String(H.censusYear || "2020");
+  (function initCensusBtns(){
+    const years = H.censusYears && H.censusYears.length ? H.censusYears : [censusY];
+    const box = g("censusbtns");
+    box.innerHTML = years.map(y=> `<button data-cy="${y}" class="${y===censusY?'on':''}">${y}</button>`).join("");
+    box.querySelectorAll("button").forEach(b=> b.addEventListener("click",()=>{
+      box.querySelectorAll("button").forEach(x=>x.classList.remove("on"));
+      b.classList.add("on"); censusY=b.dataset.cy; render(); }));
+  })();
+
+  // --- グロス／ネット 切替（flowビュー専用）---
+  document.querySelectorAll("#flowmode-row .natbtns button").forEach(b=> b.addEventListener("click",()=>{
+    document.querySelectorAll("#flowmode-row .natbtns button").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on"); flowMode=b.dataset.fm; render(); }));
+
+  // --- 年代 切替（flowビュー専用。"all"=総数）---
+  let ageSel = "all";
+  const AGE_LABEL = {"all":"総数","0-14":"0〜14歳","15-29":"15〜29歳","30-44":"30〜44歳","45-64":"45〜64歳","65+":"65歳以上"};
+  function agz(){ return ageSel==="all" ? "" : `・${AGE_LABEL[ageSel]}`; }
+  (function initAgeBtns(){
+    const groups = ["all"].concat(H.ageGroups && H.ageGroups.length ? H.ageGroups : []);
+    const box = g("agebtns");
+    box.innerHTML = groups.map(a=> `<button data-ag="${a}" class="${a===ageSel?'on':''}">${AGE_LABEL[a]||a}</button>`).join("");
+    box.querySelectorAll("button").forEach(b=> b.addEventListener("click",()=>{
+      box.querySelectorAll("button").forEach(x=>x.classList.remove("on"));
+      b.classList.add("on"); ageSel=b.dataset.ag; render(); }));
+  })();
+
+  function setSel(v){ sel=v; mSel.value=(v==="all"?"all":v); render(); }
+  function g(id){ return document.getElementById(id); }
+  const k千=n=>(n/1000);
+
+  function applyChrome(){
+    g("nat-row").style.display = (view==="pop")?"":"none";
+    g("period-row").style.display = (view==="flow")?"none":"";
+    g("census-row").style.display = (view==="flow")?"":"none";
+    g("flowmode-row").style.display = (view==="flow")?"":"none";
+    g("age-row").style.display = (view==="flow")?"":"none";
+    if(view==="pop"){
+      applyBounds();
+      g("ttl-sub").textContent="円の大小＝人口増減の大きさ（絶対値）。増=緑で膨張／減=赤で収縮。住基（各年1月1日）。";
+      g("legend").innerHTML=`<div><span class="dot" style="background:var(--up)"></span>増えた市区町村</div><div><span class="dot" style="background:var(--down)"></span>減った市区町村</div>`;
+      g("note").textContent="人口＝住民基本台帳（年次・住民登録ベース）。";
+    }else if(view==="mig"){
+      applyBounds();
+      g("ttl-sub").textContent="円の大小＝転入超過の大きさ（絶対値）。転入超過=青／転出超過=赤。住基移動報告（年次）。";
+      g("legend").innerHTML=`<div><span class="dot" style="background:var(--in)"></span>転入超過（人が増える）</div><div><span class="dot" style="background:var(--out)"></span>転出超過（人が減る）</div>`;
+      g("note").textContent="転入超過＝住民基本台帳人口移動報告（年次・住民登録ベース）。※2013-17年は日本人のみ（外国人を含む総数は2018年〜）。";
+    }else{
+      const prevY=+censusY-5;
+      if(flowMode==="net"){
+        g("ttl-sub").textContent=`市区町村を選ぶと、相手ごとの純移動（青＝純流入／赤＝純流出）を表示。国勢調査${censusY}。`;
+        g("legend").innerHTML=`<div><span class="sw" style="border-color:var(--in)"></span>純流入（相手市区町村から純粋に得ている）</div>`
+          +`<div><span class="sw" style="border-color:var(--out)"></span>純流出（相手市区町村に純粋に奪われている）</div>`
+          +`<div style="color:#8aa0b6">（全体表示中は「往来の多い上位120本」をグロスで表示。グロス／ネットの切替は市区町村選択時のみ効果があります）</div>`;
+      }else{
+        g("ttl-sub").textContent=`市区町村を選ぶと、流入（青）と流出（赤）を表示。国勢調査${censusY}。`;
+        g("legend").innerHTML=`<div><span class="sw" style="border-color:var(--in)"></span>流入（他市区町村→選択市）</div>`
+          +`<div><span class="sw" style="border-color:var(--out)"></span>流出（選択市→他市区町村）</div>`
+          +`<div style="color:#8aa0b6">（全体表示中は「往来の多い上位120本」を表示。グロス／ネットの切替は市区町村選択時のみ効果があります）</div>`;
+      }
+      g("note").textContent=`【注意】移動フローは国勢調査${censusY}年＝『${prevY}→${censusY}の5年間・常住地ベース』の移動。住基（年次）とは定義が異なり合算不可。`;
+    }
+  }
+
+  // --- 集計 ---
+  function periodYears(src){ return src.filter(y=> +y>=startY && +y<=endY); }
+  function popChange(){
+    const P=H.pop[nat]||{}; const p0=P[String(startY)]||{}, p1=P[String(endY)]||{};
+    return feats.map(CODE).map(c=>({c, p0:p0[c], p1:p1[c]}))
+      .filter(d=> d.p0!=null&&d.p1!=null).map(d=>({...d, ch:d.p1-d.p0}));
+  }
+  function migNet(){
+    const ys=periodYears(H.migYears);
+    return feats.map(CODE).map(c=>{
+      let i=0,o=0; ys.forEach(y=>{ const s=(H.mig[y]||{})[c]; if(s){i+=s.in;o+=s.out;} });
+      return {c, in:i, out:o, net:i-o};
+    });
+  }
+
+  // --- 描画 ---
+  let popSel=null;
+  function render(){
+    muniLayer.selectAll("path")
+      .classed("sel", f=> sel!=="all" && CODE(f)===sel)
+      .classed("dim", f=> sel!=="all" && CODE(f)!==sel);
+    if(view==="flow"){ g("prange").textContent=`国勢調査${censusY}${agz()}`; renderFlow(); }
+    else { g("prange").textContent=`${startY} → ${endY}`; renderCircles(); }
+  }
+
+  function renderCircles(){
+    flowLayer.selectAll("*").remove();
+    popLayer.selectAll("*").remove();
+    let list, valOf, fillOf, capLabel, unit;
+    if(view==="pop"){
+      list=popChange().map(d=>({c:d.c, v:d.ch, p0:d.p0, p1:d.p1}));
+      valOf=d=>d.v; fillOf=d=> d.v>0?"var(--up)":d.v<0?"var(--down)":"#889";
+    }else{
+      list=migNet().map(d=>({c:d.c, v:d.net, in:d.in, out:d.out}));
+      valOf=d=>d.v; fillOf=d=> d.v>0?"var(--in)":d.v<0?"var(--out)":"#889";
+    }
+    const maxAbs=Math.max(1,...list.map(d=>Math.abs(valOf(d))));
+    const R=d3.scaleSqrt().domain([0,maxAbs]).range([2,16]);
+    list.forEach(d=>{ d.rBase=R(Math.abs(d.v)); d.rEnd= d.v>0?d.rBase*1.22:(d.v<0?d.rBase*0.78:d.rBase);
+      d.op= sel==="all"?0.82:(d.c===sel?0.96:0.14); d.fill=fillOf(d); });
+    const gs=popLayer.selectAll("g.pg").data(list).join("g").attr("class","pg");
+    gs.append("circle").attr("class","popc")
+      .attr("cx",d=>cen[d.c][0]).attr("cy",d=>cen[d.c][1]).attr("r",d=>d.rBase)
+      .attr("fill",d=>d.fill).attr("opacity",d=>d.op)
+      .append("title").text(d=> view==="pop"
+        ? `${NAMES[d.c]}: ${(d.p0/10000).toFixed(1)}→${(d.p1/10000).toFixed(1)}万人 (${d.v>=0?'+':'−'}${Math.abs(d.v/1000).toFixed(1)}千)`
+        : `${NAMES[d.c]}: 転入超過 ${d.v>=0?'+':'−'}${Math.abs(d.v/1000).toFixed(1)}千 (転入${(d.in/1000).toFixed(1)}千/転出${(d.out/1000).toFixed(1)}千)`);
+    popSel=gs.select("circle.popc");
+    circleReadout(list);
+  }
+
+  function circleReadout(list){
+    const span=view==="pop"?`${startY}→${endY}`:`${startY}–${endY}年`;
+    const posLabel=view==="pop"?"人口増加":"転入超過", negLabel=view==="pop"?"人口減少":"転出超過";
+    const upcls=view==="pop"?"rk-up":"rk-up", dncls=view==="pop"?"rk-down":"rk-down";
+    if(sel==="all"){
+      const tot=list.reduce((s,d)=>s+d.v,0);
+      g("ro-cap").textContent=(view==="pop"?"千葉県の人口増減・":"千葉県の転入転出・")+span;
+      g("ro-big").innerHTML=`<span class="${tot>=0?'up':'down'}">${tot>=0?'+':'−'}${Math.abs(k千(tot)).toFixed(1)} 千人</span>`;
+      g("ro-big").className="big";
+      g("ro-sub").textContent=view==="pop"?"各市区町村の人口の増減の合計":"各市区町村の転入超過の合計";
+      const maxAbs=Math.max(1,...list.map(d=>Math.abs(d.v)));
+      const up=[...list].filter(d=>d.v>0).sort((a,b)=>b.v-a.v);
+      const dn=[...list].filter(d=>d.v<0).sort((a,b)=>a.v-b.v);
+      const rows=(L,cls)=> L.map((d,i)=>`<div class="rk-row ${cls}" data-code="${d.c}"><span class="rk-no">${i+1}</span><span class="nm">${NAMES[d.c]}</span><span class="bar" style="width:${Math.max(2,Math.round(Math.abs(d.v)/maxAbs*54))}px"></span><span class="vl">${d.v>=0?'+':'−'}${Math.abs(d.v/1000).toFixed(1)}</span></div>`).join("");
+      g("ro-rank").innerHTML=`<div class="rk-head" style="color:${view==='pop'?'var(--up)':'var(--in)'}">${posLabel}が大きい市区町村（千人）</div>`+rows(up,upcls)
+        +`<div class="rk-head" style="color:${view==='pop'?'var(--down)':'var(--out)'}">${negLabel}が大きい市区町村（千人）</div>`+rows(dn,dncls);
+    }else{
+      const d=list.find(x=>x.c===sel);
+      g("ro-cap").textContent=`${NAMES[sel]}・${span}`;
+      if(!d){ g("ro-big").textContent="データなし"; g("ro-big").className="big"; g("ro-sub").textContent=""; g("ro-rank").innerHTML=""; return; }
+      g("ro-big").innerHTML=`<span class="${d.v>=0?'up':'down'}">${d.v>=0?'+':'−'}${Math.abs(d.v/1000).toFixed(1)} 千人</span>`;
+      g("ro-big").className="big";
+      g("ro-sub").textContent = view==="pop"
+        ? `${(d.p0/10000).toFixed(1)}万人 → ${(d.p1/10000).toFixed(1)}万人`
+        : `転入 ${(d.in/1000).toFixed(1)}千人 / 転出 ${(d.out/1000).toFixed(1)}千人`;
+      g("ro-rank").innerHTML="";
+    }
+  }
+
+  // --- 移動フロー（国勢調査 年切替, 市区町村間）---
+  function odIntraCur(){
+    if(ageSel!=="all"){ return ((H.odIntraByYearAge && H.odIntraByYearAge[censusY]) || {})[ageSel] || []; }
+    return (H.odIntraByYear && H.odIntraByYear[censusY]) || [];
+  }
+  function odPrefCur(){
+    if(ageSel!=="all"){ return ((H.odPrefByYearAge && H.odPrefByYearAge[censusY]) || {})[ageSel] || {}; }
+    return (H.odPrefByYear && H.odPrefByYear[censusY]) || {};
+  }
+  function odPrefTotal(){ return (H.odPrefByYear && H.odPrefByYear[censusY]) || {}; }   // 他県流入・総数
+  function odToPrefCur(){ return (H.odToPrefByYear && H.odToPrefByYear[censusY]) || {}; } // 他県流出・総数
+  function arcPath(p0,p1){ const mx=(p0[0]+p1[0])/2,my=(p0[1]+p1[1])/2,dx=p1[0]-p0[0],dy=p1[1]-p0[1];
+    return `M${p0[0]},${p0[1]} Q${mx-dy*0.16},${my+dx*0.16} ${p1[0]},${p1[1]}`; }
+  // 選択市(selCode)を基準に、相手市区町村ごとの純移動 net(c)=流入(c→sel)−流出(sel→c) を集計
+  function netMapFor(selCode, odIntra){
+    const map=new Map(); // c -> {in,out}
+    odIntra.forEach(([a,b,v])=>{
+      if(a!==selCode && b===selCode){ const e=map.get(a)||{in:0,out:0}; e.in+=v; map.set(a,e); }
+      else if(a===selCode && b!==selCode){ const e=map.get(b)||{in:0,out:0}; e.out+=v; map.set(b,e); }
+    });
+    return map;
+  }
+  function netListFor(selCode, odIntra){
+    const map=netMapFor(selCode, odIntra);
+    const pos=[], neg=[]; let total=0;
+    map.forEach((e,c)=>{ const net=e.in-e.out; total+=net;
+      if(net>0) pos.push({c,v:net}); else if(net<0) neg.push({c,v:-net}); });
+    pos.sort((a,b)=>b.v-a.v); neg.sort((a,b)=>b.v-a.v);
+    return {pos,neg,total};
+  }
+  function renderFlow(){
+    popLayer.selectAll("*").remove(); popSel=null;
+    const odIntra=odIntraCur();
+    let arr;
+    if(sel==="all"){
+      arr=odIntra.filter(([a,b])=>cen[a]&&cen[b]).map(([a,b,v])=>({a,b,v,dir:"all"})).sort((x,y)=>y.v-x.v).slice(0,120);
+    }else if(flowMode==="net"){
+      // ネット：相手市区町村ごとの純移動。net>0＝選択市が純流入（相手→選択市を青）、net<0＝選択市が純流出（選択市→相手を赤）。net==0は描画しない。
+      const map=netMapFor(sel, odIntra);
+      arr=[];
+      map.forEach((e,c)=>{
+        if(!cen[c]) return;
+        const net=e.in-e.out;
+        if(net>0) arr.push({a:c,b:sel,v:net,dir:"in"});
+        else if(net<0) arr.push({a:sel,b:c,v:-net,dir:"out"});
+      });
+    }else{
+      // グロス：流入: 他市区町村(a) → 選択市(sel=b) ／ 流出: 選択市(sel=a) → 他市区町村(b)。自市内(a===b)は描画しない。
+      const inArr =odIntra.filter(([a,b])=> a!==sel && b===sel && cen[a]).map(([a,b,v])=>({a,b,v,dir:"in"}));
+      const outArr=odIntra.filter(([a,b])=> a===sel && b!==sel && cen[b]).map(([a,b,v])=>({a,b,v,dir:"out"}));
+      arr=inArr.concat(outArr);
+    }
+    const wS=d3.scaleSqrt().domain([1, Math.max(1,...arr.map(d=>d.v))]).range([0.8,7]).clamp(true);
+    const colorOf=d=> d.dir==="in"?"var(--in)":d.dir==="out"?"var(--out)":"var(--all)";
+    const join=flowLayer.selectAll("path.flow").data(arr, d=>d.dir+"_"+d.a+"_"+d.b);
+    join.exit().remove();
+    join.enter().append("path").attr("class","flow").merge(join)
+      .attr("d",d=>arcPath(cen[d.a],cen[d.b])).attr("stroke",colorOf)
+      .attr("stroke-width",d=>wS(d.v))
+      .attr("stroke-dasharray",d=>{const w=wS(d.v);return `${Math.max(1.5,w*0.7)} ${Math.max(6,w*2.4)}`;})
+      .attr("opacity", sel==="all"?0.5:0.85);
+    flowReadout();
+  }
+  function flowReadout(){
+    const odIntra=odIntraCur();
+    const prevY=+censusY-5;
+    if(sel==="all"){
+      g("ro-cap").textContent=`千葉県内 市区町村間の移動・国勢調査${censusY}${agz()}（${prevY}→${censusY}の5年間）`;
+      const tot=odIntra.reduce((s,[a,b,v])=> s+(a!==b?v:0),0);
+      g("ro-big").textContent=`${Math.round(k千(tot)).toLocaleString()} 千人`; g("ro-big").className="big";
+      g("ro-sub").textContent=`5年間（${prevY}→${censusY}）に県内で市区町村をまたいで移動した人数`;
+      g("ro-rank").innerHTML=`<div class="rk-head">市区町村を選ぶと、流入元と流出先の両方を表示します。</div>`;
+      return;
+    }
+    const nm=NAMES[sel];
+    if(flowMode==="net"){
+      // --- ネット：相手市区町村ごとの純移動 ---
+      const {pos,neg,total}=netListFor(sel, odIntra);
+      g("ro-cap").textContent=`${nm}・国勢調査${censusY}${agz()}（${prevY}→${censusY}の5年間の移動・ネット）`;
+      g("ro-big").innerHTML=`<span class="${total>=0?'up':'down'}">${total>=0?'+':'−'}${Math.abs(k千(total)).toFixed(1)} 千人</span>`;
+      g("ro-big").className="big";
+      g("ro-sub").textContent=`純流入の相手 ${pos.length}市区町村 ／ 純流出の相手 ${neg.length}市区町村（県内・市区町村間）`;
+      const maxPos=Math.max(1,...pos.map(d=>d.v));
+      const maxNeg=Math.max(1,...neg.map(d=>d.v));
+      const rowsPos=pos.map((d,i)=>`<div class="rk-row rk-in" data-code="${d.c}"><span class="rk-no">${i+1}</span><span class="nm">${NAMES[d.c]||d.c}</span><span class="bar" style="width:${Math.max(2,Math.round(d.v/maxPos*54))}px"></span><span class="vl">+${k千(d.v).toFixed(1)}</span></div>`).join("");
+      const rowsNeg=neg.map((d,i)=>`<div class="rk-row rk-out" data-code="${d.c}"><span class="rk-no">${i+1}</span><span class="nm">${NAMES[d.c]||d.c}</span><span class="bar" style="width:${Math.max(2,Math.round(d.v/maxNeg*54))}px"></span><span class="vl">−${k千(d.v).toFixed(1)}</span></div>`).join("");
+      // 他都道府県 純移動（総数：流入総数 − 流出総数）
+      const inP={}, outP={};
+      ((odPrefTotal()[sel])||[]).forEach(([pc,v])=>inP[pc]=(inP[pc]||0)+v);
+      ((odToPrefCur()[sel])||[]).forEach(([pc,v])=>outP[pc]=(outP[pc]||0)+v);
+      const allP=new Set([...Object.keys(inP),...Object.keys(outP)]);
+      const netP=[...allP].map(pc=>({pc,v:(inP[pc]||0)-(outP[pc]||0)}));
+      const posP=netP.filter(d=>d.v>0).sort((a,b)=>b.v-a.v).slice(0,8);
+      const negP=netP.filter(d=>d.v<0).map(d=>({pc:d.pc,v:-d.v})).sort((a,b)=>b.v-a.v).slice(0,8);
+      const mxPos=Math.max(1,...posP.map(d=>d.v)), mxNeg=Math.max(1,...negP.map(d=>d.v));
+      const pRow=(d,i,cls,sgn,mx)=>`<div class="rk-row ${cls}"><span class="rk-no">${i+1}</span><span class="nm">${(H.prefname&&H.prefname[d.pc])||d.pc}</span><span class="bar" style="width:${Math.max(2,Math.round(d.v/mx*54))}px"></span><span class="vl">${sgn}${k千(d.v).toFixed(1)}</span></div>`;
+      const rowsPP=posP.map((d,i)=>pRow(d,i,'rk-in','+',mxPos)).join(""), rowsPN=negP.map((d,i)=>pRow(d,i,'rk-out','−',mxNeg)).join("");
+      g("ro-rank").innerHTML=`<div class="rk-head" style="color:var(--in)">純流入の相手 市区町村（この市が得ている, 千人）</div>`+(rowsPos||`<div class="rk-row">データなし</div>`)
+        +`<div class="rk-head" style="color:var(--out)">純流出の相手 市区町村（この市が奪われている, 千人）</div>`+(rowsNeg||`<div class="rk-row">データなし</div>`)
+        +`<div class="rk-head" style="color:#8b9df0">他都道府県 純流入の相手（総数・千人）</div>`+(rowsPP||`<div class="rk-row">データなし</div>`)
+        +`<div class="rk-head" style="color:#8b9df0">他都道府県 純流出の相手（総数・千人）</div>`+(rowsPN||`<div class="rk-row">データなし</div>`);
+      return;
+    }
+    // --- グロス：実数の流入・流出 ---
+    // 県内からの流入元（自市内は除外）
+    const inList=odIntra.filter(([a,b])=> a!==sel && b===sel).map(([a,b,v])=>({c:a,v})).sort((x,y)=>y.v-x.v);
+    // 県内への流出先（自市内は除外）
+    const outList=odIntra.filter(([a,b])=> a===sel && b!==sel).map(([a,b,v])=>({c:b,v})).sort((x,y)=>y.v-x.v);
+    const totIn=inList.reduce((s,d)=>s+d.v,0);
+    const totOut=outList.reduce((s,d)=>s+d.v,0);
+    const net=totIn-totOut;
+    g("ro-cap").textContent=`${nm}・国勢調査${censusY}${agz()}（${prevY}→${censusY}の5年間の移動）`;
+    g("ro-big").innerHTML=`<span class="${net>=0?'up':'down'}">${net>=0?'+':'−'}${Math.abs(k千(net)).toFixed(1)} 千人</span>`;
+    g("ro-big").className="big";
+    g("ro-sub").textContent=`県内 流入 ${k千(totIn).toFixed(1)}千人 ／ 流出 ${k千(totOut).toFixed(1)}千人（市区町村間・自市内移動は除く）`;
+    const maxIn=Math.max(1,...inList.map(d=>d.v));
+    const maxOut=Math.max(1,...outList.map(d=>d.v));
+    const rowsIn=inList.map((d,i)=>`<div class="rk-row rk-in" data-code="${d.c}"><span class="rk-no">${i+1}</span><span class="nm">${NAMES[d.c]||d.c}</span><span class="bar" style="width:${Math.max(2,Math.round(d.v/maxIn*54))}px"></span><span class="vl">${k千(d.v).toFixed(1)}</span></div>`).join("");
+    const rowsOut=outList.map((d,i)=>`<div class="rk-row rk-out" data-code="${d.c}"><span class="rk-no">${i+1}</span><span class="nm">${NAMES[d.c]||d.c}</span><span class="bar" style="width:${Math.max(2,Math.round(d.v/maxOut*54))}px"></span><span class="vl">${k千(d.v).toFixed(1)}</span></div>`).join("");
+    // 他都道府県：流入元（年代反映）／流出先（総数）
+    const prefRow=(d,i,mx)=>`<div class="rk-row rk-flow"><span class="rk-no">${i+1}</span><span class="nm">${(H.prefname&&H.prefname[d.pc])||d.pc}</span><span class="bar" style="width:${Math.max(2,Math.round(d.v/mx*54))}px"></span><span class="vl">${k千(d.v).toFixed(1)}</span></div>`;
+    const prefIn=((odPrefCur()&&odPrefCur()[sel])||[]).map(([pc,v])=>({pc,v})).sort((a,b)=>b.v-a.v).slice(0,10);
+    const prefOut=((odToPrefCur()&&odToPrefCur()[sel])||[]).map(([pc,v])=>({pc,v})).sort((a,b)=>b.v-a.v).slice(0,10);
+    const maxPI=Math.max(1,...prefIn.map(d=>d.v)), maxPO=Math.max(1,...prefOut.map(d=>d.v));
+    const rowsPIn=prefIn.map((d,i)=>prefRow(d,i,maxPI)).join("");
+    const rowsPOut=prefOut.map((d,i)=>prefRow(d,i,maxPO)).join("");
+    const inTag = ageSel!=="all" ? `<span style="font-weight:400;color:#8aa0b6;font-size:10px">　${AGE_LABEL[ageSel]}</span>` : "";
+    g("ro-rank").innerHTML=`<div class="rk-head" style="color:var(--in)">県内からの流入元 市区町村（千人）</div>`+(rowsIn||`<div class="rk-row">データなし</div>`)
+      +`<div class="rk-head" style="color:var(--out)">県内への流出先 市区町村（千人）</div>`+(rowsOut||`<div class="rk-row">データなし</div>`)
+      +`<div class="rk-head" style="color:#8b9df0">他都道府県からの流入元（千人・上位10）${inTag}</div>`+(rowsPIn||`<div class="rk-row">データなし</div>`)
+      +`<div class="rk-head" style="color:#8b9df0">他都道府県への流出先（千人・上位10）<span style="font-weight:400;color:#8aa0b6;font-size:10px">　総数</span></div>`+(rowsPOut||`<div class="rk-row">データなし</div>`);
+  }
+
+  // --- アニメ ---
+  let off=0, popT=0, popDir=1;
+  function tick(){
+    off-=0.6;
+    if(view==="flow") flowLayer.selectAll("path.flow").attr("stroke-dashoffset",off);
+    if(view!=="flow" && popSel){ popT+=0.012*popDir; if(popT>=1){popT=1;popDir=-1;}else if(popT<=0){popT=0;popDir=1;}
+      popSel.attr("r",d=> d.rBase+(d.rEnd-d.rBase)*popT); }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  applyChrome(); render();
+})();
+</script>
+</body>
+</html>
